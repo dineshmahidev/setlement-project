@@ -237,7 +237,11 @@ export default function SettlementBillModal({ settlement, isOpen, onClose }) {
                 </div>
                 <div className="mt-2 pt-1 border-t border-slate-200 flex items-center gap-2">
                   <span className="font-bold text-slate-700">Product</span>
-                  <span className="font-black text-[#0b3558] uppercase">{settlement.product?.product_name || 'Rice Bran Grade II'}</span>
+                  <span className="font-black text-[#0b3558] uppercase">
+                    {settlement.settlement_type === 'multiple' 
+                      ? `MULTIPLE PRODUCTS (${settlement.items?.length || 0})`
+                      : (settlement.product?.product_name || 'Rice Bran Grade II')}
+                  </span>
                 </div>
               </div>
 
@@ -255,16 +259,20 @@ export default function SettlementBillModal({ settlement, isOpen, onClose }) {
                   <span className="font-bold text-slate-700">Vehicle Number</span>
                   <span className="font-bold font-mono text-slate-900 text-right">{settlement.vehicle_number || '-'}</span>
                 </div>
+                {settlement.settlement_type !== 'multiple' && (
+                  <>
+                    <div className="grid grid-cols-2 px-2 py-0.5">
+                      <span className="font-bold text-slate-700">Cont.Unit Rate</span>
+                      <span className="font-bold text-slate-900 text-right">{Number(settlement.contract_unit_rate || 0).toFixed(2)}</span>
+                    </div>
+                    <div className="grid grid-cols-2 px-2 py-0.5">
+                      <span className="font-bold text-slate-700">Final Unit Rate</span>
+                      <span className="font-bold text-slate-900 text-right">{Number(settlement.final_unit_rate || 0).toFixed(2)}</span>
+                    </div>
+                  </>
+                )}
                 <div className="grid grid-cols-2 px-2 py-0.5">
-                  <span className="font-bold text-slate-700">Cont.Unit Rate</span>
-                  <span className="font-bold text-slate-900 text-right">{Number(settlement.contract_unit_rate || 0).toFixed(2)}</span>
-                </div>
-                <div className="grid grid-cols-2 px-2 py-0.5">
-                  <span className="font-bold text-slate-700">Final Unit Rate</span>
-                  <span className="font-bold text-slate-900 text-right">{Number(settlement.final_unit_rate || 0).toFixed(2)}</span>
-                </div>
-                <div className="grid grid-cols-2 px-2 py-0.5">
-                  <span className="font-bold text-slate-700">Final Weight (MT)</span>
+                  <span className="font-bold text-slate-700">Total Final Wt (MT)</span>
                   <span className="font-bold text-slate-900 text-right">{Number(settlement.final_weight_mt || 0).toFixed(3)}</span>
                 </div>
                 <div className="grid grid-cols-2 px-2 py-0.5">
@@ -277,6 +285,47 @@ export default function SettlementBillModal({ settlement, isOpen, onClose }) {
                 </div>
               </div>
             </div>
+
+            {/* Multiple Products Items Table */}
+            {settlement.settlement_type === 'multiple' && Array.isArray(settlement.items) && settlement.items.length > 0 && (
+              <div className="border border-slate-300 rounded-sm overflow-hidden text-[9.5px]">
+                <table className="w-full text-left">
+                  <thead className="bg-[#0b3558] text-white text-[9px] uppercase font-bold">
+                    <tr>
+                      <th className="py-1 px-2 text-center">#</th>
+                      <th className="py-1 px-2">Product</th>
+                      <th className="py-1 px-2">Lot No</th>
+                      <th className="py-1 px-2 text-right">Wt (MT)</th>
+                      <th className="py-1 px-2 text-center">Oil %</th>
+                      <th className="py-1 px-2 text-right">Rate (₹)</th>
+                      <th className="py-1 px-2 text-right">Bag Amt (₹)</th>
+                      <th className="py-1 px-2 text-right">Bran Value (₹)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200">
+                    {settlement.items.map((it, idx) => (
+                      <tr key={idx} className={idx % 2 === 1 ? 'bg-slate-50' : 'bg-white'}>
+                        <td className="py-1 px-2 text-center text-slate-500">{idx + 1}</td>
+                        <td className="py-1 px-2 font-bold text-slate-900">{it.product?.product_name || `Product #${it.product_id || idx+1}`}</td>
+                        <td className="py-1 px-2 font-mono text-slate-700">{it.lot_number || '-'}</td>
+                        <td className="py-1 px-2 text-right font-mono font-bold">{Number(it.final_weight_mt || 0).toFixed(3)}</td>
+                        <td className="py-1 px-2 text-center font-bold text-[#b37d14]">{Number(it.oil_content || 0).toFixed(2)}%</td>
+                        <td className="py-1 px-2 text-right font-mono">₹{Number(it.final_unit_rate || 0).toFixed(2)}</td>
+                        <td className="py-1 px-2 text-right font-mono">₹{Number(it.bag_amount || 0).toFixed(2)}</td>
+                        <td className="py-1 px-2 text-right font-mono font-bold text-[#0b3558]">₹{Number(it.bran_value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                      </tr>
+                    ))}
+                    <tr className="bg-[#f7eedb] font-bold text-[#0b3558] border-t-2 border-[#0b3558]">
+                      <td colSpan={3} className="py-1 px-2 text-right uppercase">Sub Total (Products)</td>
+                      <td className="py-1 px-2 text-right font-mono font-bold">{Number(settlement.final_weight_mt || 0).toFixed(3)} MT</td>
+                      <td colSpan={2}></td>
+                      <td className="py-1 px-2 text-right font-mono">₹{Number(settlement.bag_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                      <td className="py-1 px-2 text-right font-mono font-bold">₹{Number(settlement.bran_value || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            )}
 
             {/* Settlement QC Tests (Left 35%) & Financials (Right 65%) */}
             <div className="grid grid-cols-12 gap-2 text-[10px]">

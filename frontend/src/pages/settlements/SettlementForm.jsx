@@ -40,7 +40,68 @@ export default function SettlementForm() {
   const [invoicesList, setInvoicesList] = useState([])
   const [errors, setErrors] = useState({})
 
+  // Multiple products list
+  const [items, setItems] = useState([
+    {
+      product_id: '',
+      lot_number: '',
+      net_weight_mt: '',
+      jute_bag: '',
+      pp_bag: '',
+      final_weight_mt: '',
+      oil_content: '',
+      ffa: 'PASS',
+      ss: 'PASS',
+      fibre: 'PASS',
+      moisture: 'PASS',
+      contract_unit_rate: '',
+      final_unit_rate: '',
+      bag_amount: '',
+      remarks: '',
+    },
+  ])
+
+  const handleAddItem = () => {
+    setItems((prev) => [
+      ...prev,
+      {
+        product_id: '',
+        lot_number: '',
+        net_weight_mt: '',
+        jute_bag: '',
+        pp_bag: '',
+        final_weight_mt: '',
+        oil_content: '',
+        ffa: 'PASS',
+        ss: 'PASS',
+        fibre: 'PASS',
+        moisture: 'PASS',
+        contract_unit_rate: '',
+        final_unit_rate: '',
+        bag_amount: '',
+        remarks: '',
+      },
+    ])
+  }
+
+  const handleRemoveItem = (index) => {
+    if (items.length <= 1) {
+      toast.error('At least one product item is required')
+      return
+    }
+    setItems((prev) => prev.filter((_, i) => i !== index))
+  }
+
+  const handleItemChange = (index, field, value) => {
+    setItems((prev) => {
+      const copy = [...prev]
+      copy[index] = { ...copy[index], [field]: value }
+      return copy
+    })
+  }
+
   const [formData, setFormData] = useState({
+    settlement_type: 'single', // 'single' or 'multiple'
     settlement_number: '',
     settlement_date: today(),
     branch_id: branchId || '',
@@ -138,6 +199,13 @@ export default function SettlementForm() {
       ...formData,
       id: id || 0,
       ...calc,
+      settlement_type: formData.settlement_type,
+      items: formData.settlement_type === 'multiple'
+        ? items.map((it) => ({
+            ...it,
+            product: productsList.find((p) => String(p.id) === String(it.product_id)) || null,
+          }))
+        : [],
       vendor: selectedVendor || {
         vendor_name: 'SRI RAM AGRO',
         address: 'ARIYALUR, Tamil Nadu',
@@ -157,7 +225,7 @@ export default function SettlementForm() {
         },
       ],
     }),
-    [formData, calc, selectedVendor, selectedBranch, selectedProduct, id]
+    [formData, calc, selectedVendor, selectedBranch, selectedProduct, items, productsList, id]
   )
 
   // Load masters
@@ -201,6 +269,7 @@ export default function SettlementForm() {
           const s = res.data?.data
           if (s) {
             setFormData({
+              settlement_type: s.settlement_type || 'single',
               settlement_number: s.settlement_number || '',
               settlement_date: s.settlement_date ? s.settlement_date.split('T')[0] : today(),
               branch_id: s.branch_id || '',
@@ -251,6 +320,28 @@ export default function SettlementForm() {
 
               remarks: s.remarks || '',
             })
+
+            if (s.settlement_type === 'multiple' && Array.isArray(s.items) && s.items.length > 0) {
+              setItems(
+                s.items.map((it) => ({
+                  product_id: it.product_id || '',
+                  lot_number: it.lot_number || '',
+                  net_weight_mt: it.net_weight_mt !== null ? parseFloat(it.net_weight_mt) : '',
+                  jute_bag: it.jute_bag !== null ? parseFloat(it.jute_bag) : '',
+                  pp_bag: it.pp_bag !== null ? parseFloat(it.pp_bag) : '',
+                  final_weight_mt: it.final_weight_mt !== null ? parseFloat(it.final_weight_mt) : '',
+                  oil_content: it.oil_content !== null ? parseFloat(it.oil_content) : '',
+                  ffa: it.ffa || 'PASS',
+                  ss: it.ss || 'PASS',
+                  fibre: it.fibre || 'PASS',
+                  moisture: it.moisture || 'PASS',
+                  contract_unit_rate: it.contract_unit_rate !== null ? parseFloat(it.contract_unit_rate) : '',
+                  final_unit_rate: it.final_unit_rate !== null ? parseFloat(it.final_unit_rate) : '',
+                  bag_amount: it.bag_amount !== null ? parseFloat(it.bag_amount) : '',
+                  remarks: it.remarks || '',
+                }))
+              )
+            }
           }
         } catch (err) {
           toast.error('Failed to load settlement details')
@@ -263,27 +354,68 @@ export default function SettlementForm() {
 
   // Instant calculation effect with exact Agro Industry math
   useEffect(() => {
-    // 1. Calculate final weight MT
-    const netWeight = parseFloat(formData.net_weight_mt) || 0
-    const juteBag = parseFloat(formData.jute_bag) || 0
-    const ppBag = parseFloat(formData.pp_bag) || 0
-    const autoFinalWeightMt = Math.max(0, netWeight - (juteBag + ppBag))
-    const finalWeightMt = (formData.final_weight_mt !== '' && formData.final_weight_mt !== undefined && parseFloat(formData.final_weight_mt) > 0)
-      ? parseFloat(formData.final_weight_mt)
-      : autoFinalWeightMt
-    const finalWeightKg = finalWeightMt * 1000
+    let finalWeightMt = 0
+    let finalWeightKg = 0
+    let oilContent = 0
+    let oilQtyKg = 0
+    let branValue = 0
+    let bagAmount = 0
 
-    // 2. Oil & Bran Value Calculation: Final Weight (MT) × Final Rate × Oil Content
-    const oilContent = parseFloat(formData.oil_content) || 0
-    const finalRate = parseFloat(formData.final_unit_rate) || 0
-    const oilQtyKg = (finalWeightKg * oilContent) / 100.0
+    if (formData.settlement_type === 'multiple') {
+      let sumFinalMt = 0
+      let sumOilQty = 0
+      let sumBran = 0
+      let sumBag = 0
 
-    // Formula: Final Weight (MT) × Final Rate × Oil Content
-    const rawBranValue = finalWeightMt * finalRate * oilContent
-    const branValue = Number(rawBranValue.toFixed(2))
+      items.forEach((it) => {
+        const iNet = parseFloat(it.net_weight_mt) || 0
+        const iJute = parseFloat(it.jute_bag) || 0
+        const iPp = parseFloat(it.pp_bag) || 0
+        const iAutoFinal = Math.max(0, iNet - (iJute + iPp))
+        const iFinalMt = it.final_weight_mt !== '' && it.final_weight_mt !== undefined && parseFloat(it.final_weight_mt) > 0
+          ? parseFloat(it.final_weight_mt)
+          : iAutoFinal
+        const iFinalKg = iFinalMt * 1000
 
-    // 3. Charges & Deductions (TDS percentage calculation)
-    const bagAmount = parseFloat(formData.bag_amount) || 0
+        const iOil = parseFloat(it.oil_content) || 0
+        const iRate = parseFloat(it.final_unit_rate) || 0
+        const iOilQty = (iFinalKg * iOil) / 100.0
+        const iBranVal = Number((iFinalMt * iRate * iOil).toFixed(2))
+        const iBag = parseFloat(it.bag_amount) || 0
+
+        sumFinalMt += iFinalMt
+        sumOilQty += iOilQty
+        sumBran += iBranVal
+        sumBag += iBag
+      })
+
+      finalWeightMt = Number(sumFinalMt.toFixed(3))
+      finalWeightKg = finalWeightMt * 1000
+      oilQtyKg = Number(sumOilQty.toFixed(3))
+      branValue = Number(sumBran.toFixed(2))
+      bagAmount = Number(sumBag.toFixed(2))
+      oilContent = finalWeightMt > 0 ? Number((oilQtyKg / (finalWeightMt * 10)).toFixed(2)) : 0
+    } else {
+      // 1. Calculate final weight MT
+      const netWeight = parseFloat(formData.net_weight_mt) || 0
+      const juteBag = parseFloat(formData.jute_bag) || 0
+      const ppBag = parseFloat(formData.pp_bag) || 0
+      const autoFinalWeightMt = Math.max(0, netWeight - (juteBag + ppBag))
+      finalWeightMt = (formData.final_weight_mt !== '' && formData.final_weight_mt !== undefined && parseFloat(formData.final_weight_mt) > 0)
+        ? parseFloat(formData.final_weight_mt)
+        : autoFinalWeightMt
+      finalWeightKg = finalWeightMt * 1000
+
+      // 2. Oil & Bran Value Calculation: Final Weight (MT) × Final Rate × Oil Content
+      oilContent = parseFloat(formData.oil_content) || 0
+      const finalRate = parseFloat(formData.final_unit_rate) || 0
+      oilQtyKg = (finalWeightKg * oilContent) / 100.0
+
+      // Formula: Final Weight (MT) × Final Rate × Oil Content
+      const rawBranValue = finalWeightMt * finalRate * oilContent
+      branValue = Number(rawBranValue.toFixed(2))
+      bagAmount = parseFloat(formData.bag_amount) || 0
+    }
     const loading = parseFloat(formData.loading_charges) || 0
     const unloading = parseFloat(formData.unloading_charges) || 0
     
@@ -380,6 +512,7 @@ export default function SettlementForm() {
       },
     })
   }, [
+    formData.settlement_type,
     formData.net_weight_mt,
     formData.jute_bag,
     formData.pp_bag,
@@ -401,6 +534,7 @@ export default function SettlementForm() {
     formData.cgst_rate,
     formData.sgst_rate,
     formData.igst_rate,
+    items,
   ])
 
   const handleVendorSelect = async (vendor) => {
@@ -464,9 +598,28 @@ export default function SettlementForm() {
     const validationErrors = {}
     if (!formData.vendor_id) validationErrors.vendor_id = ['Vendor is required']
     if (!formData.settlement_date) validationErrors.settlement_date = ['Settlement date is required']
-    if (!formData.net_weight_mt || Number(formData.net_weight_mt) <= 0) validationErrors.net_weight_mt = ['Net weight must be greater than 0']
-    if (formData.oil_content === undefined || formData.oil_content === '' || Number(formData.oil_content) < 0) validationErrors.oil_content = ['Oil content (%) is required']
-    if (!formData.final_unit_rate || Number(formData.final_unit_rate) <= 0) validationErrors.final_unit_rate = ['Final unit rate is required']
+
+    if (formData.settlement_type === 'multiple') {
+      if (!items || items.length === 0) {
+        validationErrors.items = ['At least one product item is required']
+      } else {
+        items.forEach((it, idx) => {
+          if (!it.net_weight_mt || Number(it.net_weight_mt) <= 0) {
+            validationErrors[`items.${idx}.net_weight_mt`] = [`Item #${idx + 1}: Net weight must be > 0`]
+          }
+          if (it.oil_content === undefined || it.oil_content === '' || Number(it.oil_content) < 0) {
+            validationErrors[`items.${idx}.oil_content`] = [`Item #${idx + 1}: Oil content (%) is required`]
+          }
+          if (!it.final_unit_rate || Number(it.final_unit_rate) <= 0) {
+            validationErrors[`items.${idx}.final_unit_rate`] = [`Item #${idx + 1}: Final unit rate is required`]
+          }
+        })
+      }
+    } else {
+      if (!formData.net_weight_mt || Number(formData.net_weight_mt) <= 0) validationErrors.net_weight_mt = ['Net weight must be greater than 0']
+      if (formData.oil_content === undefined || formData.oil_content === '' || Number(formData.oil_content) < 0) validationErrors.oil_content = ['Oil content (%) is required']
+      if (!formData.final_unit_rate || Number(formData.final_unit_rate) <= 0) validationErrors.final_unit_rate = ['Final unit rate is required']
+    }
 
     if (Object.keys(validationErrors).length > 0) {
       setErrors(validationErrors)
@@ -479,6 +632,27 @@ export default function SettlementForm() {
 
     const payload = {
       ...formData,
+      settlement_type: formData.settlement_type,
+      items: formData.settlement_type === 'multiple'
+        ? items.map((it, idx) => ({
+            product_id: it.product_id || undefined,
+            lot_number: it.lot_number || undefined,
+            net_weight_mt: parseFloat(it.net_weight_mt) || 0,
+            jute_bag: parseFloat(it.jute_bag) || 0,
+            pp_bag: parseFloat(it.pp_bag) || 0,
+            final_weight_mt: parseFloat(it.final_weight_mt) || (parseFloat(it.net_weight_mt) || 0),
+            oil_content: parseFloat(it.oil_content) || 0,
+            ffa: it.ffa || 'PASS',
+            ss: it.ss || 'PASS',
+            fibre: it.fibre || 'PASS',
+            moisture: it.moisture || 'PASS',
+            contract_unit_rate: parseFloat(it.contract_unit_rate) || 0,
+            final_unit_rate: parseFloat(it.final_unit_rate) || 0,
+            bag_amount: parseFloat(it.bag_amount) || 0,
+            remarks: it.remarks || undefined,
+            sort_order: idx + 1,
+          }))
+        : undefined,
       branch_id: activeBranchId || undefined,
       net_weight_mt: parseFloat(formData.net_weight_mt) || 0,
       jute_bag: parseFloat(formData.jute_bag) || 0,
@@ -586,6 +760,45 @@ export default function SettlementForm() {
       <form onSubmit={handleSubmit} className="space-y-6">
         
         {/* ========================================================================= */}
+        {/* MODE SELECTOR TABS: SINGLE PRODUCT vs MULTIPLE PRODUCTS                   */}
+        {/* ========================================================================= */}
+        <div className="flex items-center gap-2 rounded-2xl bg-slate-100 p-1.5 border border-slate-200">
+          <button
+            type="button"
+            onClick={() => setFormData((prev) => ({ ...prev, settlement_type: 'single' }))}
+            className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black tracking-wide transition-all ${
+              formData.settlement_type === 'single'
+                ? 'bg-[#0b3558] text-white shadow-md'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+            }`}
+          >
+            <Receipt className={`w-4 h-4 ${formData.settlement_type === 'single' ? 'text-[#d69e2e]' : 'text-slate-400'}`} />
+            <span>Single Product Settlement</span>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+              formData.settlement_type === 'single' ? 'bg-white/20 text-white' : 'bg-slate-200 text-slate-600'
+            }`}>Standard</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setFormData((prev) => ({ ...prev, settlement_type: 'multiple' }))}
+            className={`flex-1 flex items-center justify-center gap-2 py-3 px-4 rounded-xl text-xs font-black tracking-wide transition-all ${
+              formData.settlement_type === 'multiple'
+                ? 'bg-[#0b3558] text-white shadow-md'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-white/60'
+            }`}
+          >
+            <Scale className={`w-4 h-4 ${formData.settlement_type === 'multiple' ? 'text-[#d69e2e]' : 'text-slate-400'}`} />
+            <span>Multiple Products Settlement</span>
+            <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
+              formData.settlement_type === 'multiple' ? 'bg-[#d69e2e] text-[#0b3558]' : 'bg-amber-100 text-amber-800'
+            }`}>
+              {items.length} Products
+            </span>
+          </button>
+        </div>
+        
+        {/* ========================================================================= */}
         {/* SECTION 1: VENDOR, BRANCH & CONSIGNMENT REFERENCE                         */}
         {/* ========================================================================= */}
         <div className="rounded-2xl bg-white p-6 shadow-sm space-y-5">
@@ -687,24 +900,236 @@ export default function SettlementForm() {
               </div>
             </div>
 
-            <div>
-              <Autocomplete
-                label="Agro Product"
-                items={productsList}
-                value={formData.product_id}
-                onChange={(val) => setFormData((prev) => ({ ...prev, product_id: val }))}
-                onSelect={handleProductSelect}
-                displayKey="product_name"
-                secondaryKey="product_code"
-                placeholder="Select Agro Product (e.g. BOILED BRAN)"
-              />
-            </div>
+            {formData.settlement_type === 'single' ? (
+              <div>
+                <Autocomplete
+                  label="Agro Product"
+                  items={productsList}
+                  value={formData.product_id}
+                  onChange={(val) => setFormData((prev) => ({ ...prev, product_id: val }))}
+                  onSelect={handleProductSelect}
+                  displayKey="product_name"
+                  secondaryKey="product_code"
+                  placeholder="Select Agro Product (e.g. BOILED BRAN)"
+                />
+              </div>
+            ) : (
+              <div className="flex items-center justify-between p-3.5 rounded-xl bg-amber-50 border border-amber-200">
+                <div>
+                  <span className="text-xs font-black text-amber-900 uppercase block">Multiple Products Mode Active</span>
+                  <span className="text-[11px] text-amber-700">Add each product with individual weights, rates & QC below</span>
+                </div>
+                <button
+                  type="button"
+                  onClick={handleAddItem}
+                  className="px-3 py-1.5 rounded-lg bg-[#0b3558] text-white text-xs font-bold hover:bg-[#07233b] transition-all"
+                >
+                  + Add Product Row
+                </button>
+              </div>
+            )}
           </div>
         </div>
 
         {/* ========================================================================= */}
-        {/* SECTION 2: WEIGHT BREAKDOWN & QC TESTS (SOLID COLOR CONTAINERS)           */}
+        {/* MULTIPLE PRODUCTS DYNAMIC TABLE (ONLY IN MULTIPLE MODE)                   */}
         {/* ========================================================================= */}
+        {formData.settlement_type === 'multiple' && (
+          <div className="rounded-2xl bg-white p-6 shadow-sm space-y-4">
+            <div className="bg-[#0b3558] text-white px-4 py-3 rounded-xl flex items-center justify-between font-black text-xs uppercase tracking-wider">
+              <span className="flex items-center gap-2">
+                <Scale className="w-4 h-4 text-[#d69e2e]" />
+                Products Settlement Particulars ({items.length} Items)
+              </span>
+              <button
+                type="button"
+                onClick={handleAddItem}
+                className="flex items-center gap-1.5 bg-[#d69e2e] text-[#0b3558] px-3 py-1 rounded-lg text-xs font-black hover:bg-amber-400 transition-colors"
+              >
+                + Add Another Product
+              </button>
+            </div>
+
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-xs border border-slate-200 rounded-xl overflow-hidden">
+                <thead>
+                  <tr className="bg-slate-100 text-[11px] font-black uppercase text-slate-700 border-b border-slate-200">
+                    <th className="py-2.5 px-3">#</th>
+                    <th className="py-2.5 px-3 min-w-[180px]">Product <span className="text-red-500">*</span></th>
+                    <th className="py-2.5 px-3 min-w-[120px]">Lot No</th>
+                    <th className="py-2.5 px-3 min-w-[100px]">Net Wt (MT) <span className="text-red-500">*</span></th>
+                    <th className="py-2.5 px-3 min-w-[80px]">Jute (MT)</th>
+                    <th className="py-2.5 px-3 min-w-[80px]">PP (MT)</th>
+                    <th className="py-2.5 px-3 min-w-[90px]">Oil % <span className="text-red-500">*</span></th>
+                    <th className="py-2.5 px-3 min-w-[70px]">FFA</th>
+                    <th className="py-2.5 px-3 min-w-[70px]">Mois</th>
+                    <th className="py-2.5 px-3 min-w-[110px]">Final Rate (₹) <span className="text-red-500">*</span></th>
+                    <th className="py-2.5 px-3 min-w-[90px]">Bag Amt (₹)</th>
+                    <th className="py-2.5 px-3 text-right min-w-[120px]">Bran Val (₹)</th>
+                    <th className="py-2.5 px-3 text-center">Action</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {items.map((it, idx) => {
+                    const iNet = parseFloat(it.net_weight_mt) || 0
+                    const iJute = parseFloat(it.jute_bag) || 0
+                    const iPp = parseFloat(it.pp_bag) || 0
+                    const iFinalMt = it.final_weight_mt !== '' && it.final_weight_mt !== undefined && parseFloat(it.final_weight_mt) > 0
+                      ? parseFloat(it.final_weight_mt)
+                      : Math.max(0, iNet - (iJute + iPp))
+                    const iOil = parseFloat(it.oil_content) || 0
+                    const iRate = parseFloat(it.final_unit_rate) || 0
+                    const iBranVal = Number((iFinalMt * iRate * iOil).toFixed(2))
+
+                    return (
+                      <tr key={idx} className="hover:bg-slate-50/80 transition-colors">
+                        <td className="py-2 px-3 font-bold text-slate-500">{idx + 1}</td>
+                        <td className="py-2 px-2">
+                          <select
+                            value={it.product_id}
+                            onChange={(e) => handleItemChange(idx, 'product_id', e.target.value)}
+                            className="w-full rounded-lg bg-[#f4f6f9] border border-slate-200 px-2 py-1.5 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none focus:ring-1 focus:ring-[#0b3558]"
+                          >
+                            <option value="">Select Product</option>
+                            {productsList.map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.product_name}
+                              </option>
+                            ))}
+                          </select>
+                        </td>
+                        <td className="py-2 px-2">
+                          <input
+                            type="text"
+                            value={it.lot_number}
+                            onChange={(e) => handleItemChange(idx, 'lot_number', e.target.value)}
+                            placeholder="Lot #"
+                            className="w-full rounded-lg bg-[#f4f6f9] border border-slate-200 px-2 py-1.5 text-xs font-mono font-bold text-slate-900 focus:bg-white focus:outline-none"
+                          />
+                        </td>
+                        <td className="py-2 px-2">
+                          <input
+                            type="number"
+                            step="0.001"
+                            value={it.net_weight_mt}
+                            onChange={(e) => handleItemChange(idx, 'net_weight_mt', e.target.value)}
+                            placeholder="0.000"
+                            className="w-full rounded-lg bg-[#f4f6f9] border border-slate-200 px-2 py-1.5 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none"
+                          />
+                        </td>
+                        <td className="py-2 px-2">
+                          <input
+                            type="number"
+                            step="0.001"
+                            value={it.jute_bag}
+                            onChange={(e) => handleItemChange(idx, 'jute_bag', e.target.value)}
+                            placeholder="0.000"
+                            className="w-full rounded-lg bg-[#f4f6f9] border border-slate-200 px-2 py-1.5 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none"
+                          />
+                        </td>
+                        <td className="py-2 px-2">
+                          <input
+                            type="number"
+                            step="0.001"
+                            value={it.pp_bag}
+                            onChange={(e) => handleItemChange(idx, 'pp_bag', e.target.value)}
+                            placeholder="0.000"
+                            className="w-full rounded-lg bg-[#f4f6f9] border border-slate-200 px-2 py-1.5 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none"
+                          />
+                        </td>
+                        <td className="py-2 px-2">
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={it.oil_content}
+                            onChange={(e) => handleItemChange(idx, 'oil_content', e.target.value)}
+                            placeholder="11.50"
+                            className="w-full rounded-lg bg-amber-50 border border-amber-200 px-2 py-1.5 text-xs font-bold text-amber-900 focus:bg-white focus:outline-none"
+                          />
+                        </td>
+                        <td className="py-2 px-2">
+                          <input
+                            type="text"
+                            value={it.ffa}
+                            onChange={(e) => handleItemChange(idx, 'ffa', e.target.value)}
+                            placeholder="PASS"
+                            className="w-full rounded-lg bg-[#f4f6f9] border border-slate-200 px-2 py-1.5 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none"
+                          />
+                        </td>
+                        <td className="py-2 px-2">
+                          <input
+                            type="text"
+                            value={it.moisture}
+                            onChange={(e) => handleItemChange(idx, 'moisture', e.target.value)}
+                            placeholder="PASS"
+                            className="w-full rounded-lg bg-[#f4f6f9] border border-slate-200 px-2 py-1.5 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none"
+                          />
+                        </td>
+                        <td className="py-2 px-2">
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={it.final_unit_rate}
+                            onChange={(e) => handleItemChange(idx, 'final_unit_rate', e.target.value)}
+                            placeholder="183.00"
+                            className="w-full rounded-lg bg-[#f4f6f9] border border-slate-200 px-2 py-1.5 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none"
+                          />
+                        </td>
+                        <td className="py-2 px-2">
+                          <input
+                            type="number"
+                            step="0.01"
+                            value={it.bag_amount}
+                            onChange={(e) => handleItemChange(idx, 'bag_amount', e.target.value)}
+                            placeholder="0.00"
+                            className="w-full rounded-lg bg-[#f4f6f9] border border-slate-200 px-2 py-1.5 text-xs font-bold text-slate-900 focus:bg-white focus:outline-none"
+                          />
+                        </td>
+                        <td className="py-2 px-3 text-right font-mono font-bold text-[#0b3558]">
+                          ₹{iBranVal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                        </td>
+                        <td className="py-2 px-2 text-center">
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveItem(idx)}
+                            className="p-1 text-red-500 hover:text-red-700 hover:bg-red-50 rounded"
+                            title="Remove product"
+                          >
+                            ×
+                          </button>
+                        </td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+                <tfoot>
+                  <tr className="bg-slate-100/80 font-black text-xs border-t-2 border-[#0b3558] text-slate-900">
+                    <td colSpan={3} className="py-3 px-3 text-right uppercase text-[#0b3558]">
+                      Multiple Products Sub Total
+                    </td>
+                    <td className="py-3 px-2 font-mono text-[#0b3558]">
+                      {Number(calc.final_weight_mt).toFixed(3)} MT
+                    </td>
+                    <td colSpan={5}></td>
+                    <td className="py-3 px-2"></td>
+                    <td className="py-3 px-2 font-mono">
+                      ₹{Number(calc.bag_amount || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </td>
+                    <td className="py-3 px-3 text-right font-mono text-[#0b3558] text-sm font-black">
+                      ₹{Number(calc.bran_value).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </td>
+                    <td></td>
+                  </tr>
+                </tfoot>
+              </table>
+            </div>
+          </div>
+        )}
+
+        {/* ========================================================================= */}
+        {/* SECTION 2: WEIGHT BREAKDOWN & QC TESTS (ONLY IN SINGLE PRODUCT MODE)      */}
+        {/* ========================================================================= */}
+        {formData.settlement_type === 'single' && (
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           
           {/* Weight Card - Solid Emerald Theme */}
@@ -871,6 +1296,7 @@ export default function SettlementForm() {
             </div>
           </div>
         </div>
+        )}
 
         {/* ========================================================================= */}
         {/* SECTION 3: EXACT SETTLEMENT CALCULATION: FINAL WEIGHT × FINAL RATE × OIL CONTENT */}
@@ -880,13 +1306,18 @@ export default function SettlementForm() {
             <div>
               <span className="text-xs uppercase tracking-widest text-[#d69e2e] font-black flex items-center gap-1.5">
                 <Calculator className="w-4 h-4 text-[#d69e2e]" />
-                Live Settlement Calculation (Final Weight × Final Rate × Oil Content)
+                {formData.settlement_type === 'multiple' 
+                  ? 'Consolidated Products Valuation & Accounting Summary'
+                  : 'Live Settlement Calculation (Final Weight × Final Rate × Oil Content)'}
               </span>
               <p className="text-xs text-slate-300 mt-0.5">
-                Formula: <strong>Final Weight (MT) × Final Rate (₹) × Oil Content (%) = Bran Value / Total Value</strong>
+                {formData.settlement_type === 'multiple'
+                  ? 'Aggregated from all product rows above + Taxes + Deductions = Net Payable'
+                  : 'Formula: Final Weight (MT) × Final Rate (₹) × Oil Content (%) = Bran Value / Total Value'}
               </p>
             </div>
 
+            {formData.settlement_type === 'single' && (
             <div className="flex flex-wrap items-center gap-3">
               {/* Cont. Rate */}
               <div>
@@ -912,7 +1343,7 @@ export default function SettlementForm() {
                 <input
                   type="number"
                   step="0.01"
-                  required
+                  required={formData.settlement_type === 'single'}
                   value={formData.final_unit_rate ?? ''}
                   onChange={(e) => setFormData((prev) => ({ ...prev, final_unit_rate: e.target.value }))}
                   onBlur={(e) => setFormData((prev) => ({ ...prev, final_unit_rate: e.target.value }))}
@@ -921,6 +1352,7 @@ export default function SettlementForm() {
                 />
               </div>
             </div>
+            )}
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-4 gap-4 text-center">

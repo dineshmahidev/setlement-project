@@ -147,6 +147,7 @@ export default function Settlements() {
               <thead>
                 <tr className="border-b border-[#0e4470] bg-[#0b3558] text-[11px] font-semibold uppercase tracking-wider text-white">
                   <th className="py-3.5 px-4">Settlement No</th>
+                  <th className="py-3.5 px-3 text-center">Type</th>
                   <th className="py-3.5 px-4">Date</th>
                   <th className="py-3.5 px-4">Vendor</th>
                   <th className="py-3.5 px-4 text-right">Final Wt (MT)</th>
@@ -171,6 +172,17 @@ export default function Settlements() {
                         {s.settlement_number}
                       </span>
                       <span className="block text-[10px] text-slate-400 font-mono font-normal">Lot: {s.lot_number || '-'}</span>
+                    </td>
+                    <td className="py-3 px-3 text-center">
+                      {s.settlement_type === 'multiple' ? (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 text-amber-800 px-2 py-0.5 text-[10px] font-black uppercase tracking-wider border border-amber-300">
+                          Multiple
+                        </span>
+                      ) : (
+                        <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 text-slate-700 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border border-slate-200">
+                          Single
+                        </span>
+                      )}
                     </td>
                     <td className="py-3 px-4 text-slate-600">{formatDate(s.settlement_date)}</td>
                     <td className="py-3 px-4">
