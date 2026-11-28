@@ -24,7 +24,7 @@ composer install
 copy .env.example .env
 php artisan key:generate
 php artisan migrate --seed
-php artisan serve --host=127.0.0.1 --port=8000
+php artisan serve --host=127.0.0.1 --port=8001
 ```
 
 Update `.env` DB settings if needed:
@@ -47,7 +47,7 @@ npm run dev
 ```
 
 Open **http://127.0.0.1:5173**  
-Vite proxies `/api` → `http://127.0.0.1:8000`.
+Vite proxies `/api` → `http://127.0.0.1:8001` (see `frontend/vite.config.js`).
 
 ## Login
 

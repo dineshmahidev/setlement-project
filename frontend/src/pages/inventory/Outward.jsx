@@ -38,6 +38,17 @@ function useMasterData() {
   const [lots, setLots] = useState([])
   const [units, setUnits] = useState([])
 
+  // Lots carry the inward rate — refetch whenever a form opens so the
+  // auto-picked rate never uses a stale cache from page mount.
+  const loadLots = useCallback(async () => {
+    try {
+      const res = await api.get('/lots?per_page=500')
+      setLots(extractList(res.data ?? res))
+    } catch {
+      /* keep whatever we already have */
+    }
+  }, [])
+
   useEffect(() => {
     Promise.all([
       api.get('/vendors?per_page=200').catch(() => ({ data: [] })),
@@ -65,8 +76,12 @@ function useMasterData() {
     })
   }, [])
 
-  return { vendors, items, branches, lots, units }
+  return { vendors, items, branches, lots, units, loadLots }
 }
+
+// Rate source of truth: the inward-booked rate, falling back to the lot cost.
+const lotRateOf = (lot) =>
+  lot == null ? null : (lot.inward_rate ?? lot.unit_cost ?? lot.purchase_rate)
 
 const emptyItem = () => ({
   item_id: '',
@@ -129,7 +144,7 @@ function computeDateRange(preset) {
 export default function Outward() {
   const toast = useToast()
   const { branchId, activeCompany } = useAuth()
-  const { vendors, items, branches, lots, units } = useMasterData()
+  const { vendors, items, branches, lots, units, loadLots } = useMasterData()
   const [rows, setRows] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
@@ -224,6 +239,7 @@ export default function Outward() {
 
   function openCreate() {
     setEditingEntry(null)
+    loadLots()
     setForm({
       date: today(),
       branch_id: branchId || '',
@@ -239,6 +255,7 @@ export default function Outward() {
 
   async function openEdit(row) {
     try {
+      loadLots()
       const res = await api.get(`/outward/${row.id}`)
       const data = res.data.data || res.data
       setEditingEntry(data)
@@ -308,8 +325,8 @@ export default function Outward() {
                 ''
               cur.unit_id = lotUnitId ? String(lotUnitId) : ''
 
-              // 3. Auto-pick Rate from Inward unit_cost
-              const lotRate = matchedLot.unit_cost ?? matchedLot.purchase_rate
+              // 3. Auto-pick Rate from Inward (source of truth)
+              const lotRate = lotRateOf(matchedLot)
               if (lotRate != null && lotRate !== '') {
                 cur.rate = String(lotRate)
               }
@@ -360,7 +377,7 @@ export default function Outward() {
               matchedItem?.unit?.id ||
               ''
             cur.unit_id = lotUnitId ? String(lotUnitId) : ''
-            const lotRate = singleLot.unit_cost ?? singleLot.purchase_rate
+            const lotRate = lotRateOf(singleLot)
             if (lotRate != null && lotRate !== '') {
               cur.rate = String(lotRate)
             }
@@ -422,7 +439,7 @@ export default function Outward() {
         if (foundLot) {
           if (!itemId) itemId = foundLot.item_id
           if (!unitId) unitId = foundLot.unit_id || foundLot.unit?.id
-          if (rate === '' || rate == null) rate = foundLot.unit_cost ?? foundLot.purchase_rate
+          if (rate === '' || rate == null) rate = lotRateOf(foundLot)
           if (oilPct === '' || oilPct == null) oilPct = foundLot.oil_pct
           if (gradeId === '' || gradeId == null) gradeId = foundLot.grade_id
         }
@@ -947,7 +964,7 @@ export default function Outward() {
                               const uCode = l.unit?.code || l.unit?.name || l.item?.unit?.code || ''
                               return (
                                 <option key={l.id} value={l.id}>
-                                  {l.lot_number} (Avail: {formatNumber(effectiveLotAvail(l))} {uCode}{l.unit_cost ? ` @ ₹${formatNumber(l.unit_cost)}` : ''})
+                                  {l.lot_number} (Avail: {formatNumber(effectiveLotAvail(l))} {uCode}{lotRateOf(l) ? ` @ ₹${formatNumber(lotRateOf(l))}` : ''})
                                 </option>
                               )
                             })}
@@ -1020,9 +1037,9 @@ export default function Outward() {
                             className="text-right !text-sm !font-bold"
                             placeholder="0.00"
                           />
-                          {matchedLot?.unit_cost != null && (
-                            <span className="text-[10px] text-slate-500 block mt-0.5 text-right font-mono" title="Unit cost from inward lot">
-                              Lot: ₹{formatNumber(matchedLot.unit_cost)}
+                          {lotRateOf(matchedLot) != null && (
+                            <span className="text-[10px] text-slate-500 block mt-0.5 text-right font-mono" title="Rate booked on the inward lot">
+                              Inward: ₹{formatNumber(lotRateOf(matchedLot))}
                             </span>
                           )}
                         </td>
